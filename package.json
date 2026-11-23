@@ -1,0 +1,11 @@
+{
+  "name": "mama-sudoku",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "serve": "python -m http.server 8080",
+    "build:seeds": "node scripts/build-seeds.mjs"
+  }
+}

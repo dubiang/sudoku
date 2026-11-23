@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f4ed">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="妈妈数独">
+  <meta name="description" content="简单清晰、安装后可离线玩的中文数独。">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/icon-180.png">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <title>妈妈数独</title>
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <div>
+        <p class="eyebrow">每天动动脑</p>
+        <h1>妈妈数独</h1>
+      </div>
+      <button id="helpButton" class="icon-button" type="button" aria-label="玩法说明">?</button>
+    </header>
+
+    <nav id="homeLinks" class="home-links" aria-label="游戏入口">
+      <button id="dailyEntry" class="entry-card" type="button">
+        <span class="entry-title">每日一站 <span aria-hidden="true">✦</span></span>
+        <span id="dailySummary" class="entry-detail">正在读取今日挑战…</span>
+      </button>
+      <button id="leaderboardEntry" class="entry-card ranking-entry" type="button">
+        <span class="entry-title">个人排行榜 <span aria-hidden="true">›</span></span>
+        <span class="entry-detail">月度 · 年度 · 生涯</span>
+      </button>
+    </nav>
+
+    <div id="dailyBanner" class="daily-banner" hidden>
+      <button id="backFromDaily" type="button">‹ 返回自由模式</button>
+      <strong id="dailyHeading">每日一站</strong>
+      <span id="dailyDate"></span>
+    </div>
+
+    <section class="game" aria-label="数独游戏">
+      <div class="toolbar">
+        <label id="difficultyWrap" class="difficulty-wrap">难度
+          <select id="difficulty" aria-label="选择难度">
+            <option value="easy">简单</option>
+            <option value="normal">普通</option>
+            <option value="hard">困难</option>
+            <option value="expert">专家</option>
+          </select>
+        </label>
+        <span id="timer" class="timer" aria-label="用时">00:00</span>
+        <button id="newGame" class="new-button" type="button">新游戏</button>
+      </div>
+
+      <div id="board" class="board" role="grid" aria-label="九宫格数独棋盘"></div>
+      <p id="status" class="status" role="status" aria-live="polite">正在准备题目…</p>
+
+      <section class="number-panel" aria-label="数字键盘">
+        <div class="row-label"><span>候选数字</span><span>点上排数字，正式填入</span></div>
+        <div id="candidateKeys" class="number-row" role="group" aria-label="候选数字"></div>
+        <div class="row-label lower-label"><span>可选数字</span><span>点下排数字，加入候选</span></div>
+        <div id="availableKeys" class="number-row" role="group" aria-label="可选数字"></div>
+      </section>
+
+      <div class="actions">
+        <button id="undoButton" type="button"><span aria-hidden="true">↶</span> 撤销</button>
+        <button id="eraseButton" type="button"><span aria-hidden="true">⌫</span> 清除</button>
+        <button id="hintButton" type="button"><span aria-hidden="true">✦</span> 提示</button>
+        <button id="checkButton" class="primary" type="button">检查答案</button>
+      </div>
+    </section>
+
+    <section id="leaderboardPage" class="leaderboard-page" hidden aria-label="个人排行榜">
+      <div class="page-heading"><button id="backFromRanking" type="button">‹ 返回</button><h2>个人排行榜</h2></div>
+      <div class="rank-tabs" role="tablist" aria-label="排行榜范围">
+        <button type="button" role="tab" data-scope="month" aria-selected="true">月度</button>
+        <button type="button" role="tab" data-scope="year" aria-selected="false">年度</button>
+        <button type="button" role="tab" data-scope="career" aria-selected="false">生涯</button>
+      </div>
+      <div id="periodControls" class="period-controls">
+        <button id="previousPeriod" type="button" aria-label="上一期">‹</button>
+        <span id="periodLabel"></span>
+        <button id="nextPeriod" type="button" aria-label="下一期">›</button>
+      </div>
+      <ol id="rankingList" class="ranking-list"></ol>
+      <p id="rankingEmpty" class="ranking-empty" hidden>这里还没有成绩。完成每日一站后再来看看吧。</p>
+      <p class="ranking-note">只统计未使用提示的每日一站成绩。日期按设备本地时间计算。</p>
+    </section>
+
+    <p class="footer-note">进度与成绩保存在这台手机上 · 安装后可离线使用</p>
+  </main>
+
+  <dialog id="dialog">
+    <div class="dialog-content">
+      <h2 id="dialogTitle"></h2>
+      <div id="dialogBody"></div>
+      <div class="dialog-actions">
+        <button id="dialogCancel" type="button">返回</button>
+        <button id="dialogConfirm" class="primary" type="button">知道了</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
