@@ -1,6 +1,6 @@
 {
-  "name": "妈妈数独",
-  "short_name": "妈妈数独",
+  "name": "数独",
+  "short_name": "数独",
   "description": "简单清晰、可以离线玩的数独",
   "lang": "zh-CN",
   "start_url": "./",

@@ -1,6 +1,38 @@
 export const RECORD_SCHEMA_VERSION = 1;
-const DB_NAME = 'mama-sudoku-records';
+const DB_NAME = 'sudoku-records';
+const LEGACY_DB_NAME = 'mama-sudoku-records';
 const STORE = 'daily-results';
+
+function readLegacyRecords() {
+  return new Promise(resolve => {
+    const request = indexedDB.open(LEGACY_DB_NAME);
+    // Opening a missing database would create one; abort that upgrade.
+    request.onupgradeneeded = () => request.transaction.abort();
+    request.onerror = () => resolve([]);
+    request.onsuccess = () => {
+      const oldDb = request.result;
+      if (!oldDb.objectStoreNames.contains(STORE)) { oldDb.close(); resolve([]); return; }
+      const read = oldDb.transaction(STORE, 'readonly').objectStore(STORE).getAll();
+      read.onsuccess = () => { const rows = read.result; oldDb.close(); resolve(rows); };
+      read.onerror = () => { oldDb.close(); resolve([]); };
+    };
+  });
+}
+
+async function migrateLegacyRecords(db) {
+  const rows = (await readLegacyRecords()).filter(validRecord);
+  if (!rows.length) return;
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE);
+    for (const row of rows) {
+      const request = store.get(row.date);
+      request.onsuccess = () => { if (!request.result) store.add(row); };
+    }
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
 
 export function validRecord(record) {
   return record && record.schemaVersion === RECORD_SCHEMA_VERSION && /^\d{4}-\d{2}-\d{2}$/.test(record.date)
@@ -53,7 +85,12 @@ export class IndexedDbRecordStore {
         const db = request.result;
         if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'date' });
       };
-      request.onsuccess = () => { this.db = request.result; this.db.onversionchange = () => this.db.close(); resolve(this.db); };
+      request.onsuccess = async () => {
+        this.db = request.result;
+        this.db.onversionchange = () => this.db.close();
+        try { await migrateLegacyRecords(this.db); } catch { /* Old data remains untouched for a later retry. */ }
+        resolve(this.db);
+      };
       request.onerror = () => reject(request.error);
       request.onblocked = () => reject(new Error('成绩数据库被其他页面占用'));
     }).catch(error => { this.opening = null; throw error; });

@@ -3,8 +3,10 @@ import { IndexedDbRecordStore, RECORD_SCHEMA_VERSION, completionNotice, ranking 
 
 const $ = id => document.getElementById(id);
 const names = { easy: '简单', normal: '普通', hard: '困难', expert: '专家' };
-const storageKey = 'mama-sudoku-v1';
-const dailyStorageKey = 'mama-sudoku-daily-v2';
+const storageKey = 'sudoku-free-v2';
+const dailyStorageKey = 'sudoku-daily-v3';
+const legacyFreeKey = 'mama-sudoku-v1';
+const legacyDailyKey = 'mama-sudoku-daily-v2';
 const records = new IndexedDbRecordStore();
 const boardEl = $('board'), statusEl = $('status');
 let state = null, selected = -1, history = [], errors = new Set(), busy = false, worker = null, requestId = 0;
@@ -23,7 +25,7 @@ function save() {
 }
 function loadDailyProgress() {
   try {
-    const saved = JSON.parse(localStorage.getItem(dailyStorageKey));
+    const saved = JSON.parse(localStorage.getItem(dailyStorageKey) || localStorage.getItem(legacyDailyKey));
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) return saved;
     // Older daily saves, if present, are copied rather than removed.
     for (const key of ['mama-sudoku-daily-v1', 'mama-sudoku-daily']) {
@@ -36,7 +38,7 @@ function loadDailyProgress() {
 }
 function restore() {
   try {
-    const data = JSON.parse(localStorage.getItem(storageKey));
+    const data = JSON.parse(localStorage.getItem(storageKey) || localStorage.getItem(legacyFreeKey));
     if (!data || !names[data.difficulty] || !Array.isArray(data.puzzle) || !Array.isArray(data.solution) || !Array.isArray(data.values) || !Array.isArray(data.notes)) return false;
     if ([data.puzzle, data.solution, data.values, data.notes].some(a => a.length !== 81)) return false;
     if (!data.puzzle.every((n, i) => Number.isInteger(n) && n >= 0 && n <= 9 && (!n || n === data.solution[i]))) return false;
@@ -45,6 +47,7 @@ function restore() {
     state = { ...data, hints: Array.isArray(data.hints) && data.hints.length === 81 ? data.hints : Array(81).fill(false), elapsed: Number.isFinite(data.elapsed) ? Math.max(0, data.elapsed) : 0, lastTick: Date.now() };
     freeState = state;
     $('difficulty').value = state.difficulty;
+    save();
     return true;
   } catch { return false; }
 }
