@@ -1,4 +1,4 @@
-const CACHE = 'sudoku-v11';
+const CACHE = 'sudoku-v12';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/app.js', './js/update.js', './js/candidate-controls.js', './js/daily.js', './js/records.js', './js/generator-worker.js', './js/sudoku.js', './js/seeds.js',
@@ -7,7 +7,7 @@ const ASSETS = [
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const previous = await caches.keys();
-    await (await caches.open(CACHE)).addAll(ASSETS);
+    await (await caches.open(CACHE)).addAll(ASSETS.map(path => new Request(path, { cache: 'reload' })));
     // Published older pages have no update button. Activate this bridge release
     // so their next launch uses the new UI; later releases wait for the button.
     if (previous.some(key => /^sudoku-v(?:8|9|10)$/.test(key))) await self.skipWaiting();

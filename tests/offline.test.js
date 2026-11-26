@@ -12,7 +12,9 @@ test('service worker precaches the update code and serves it with network unavai
   let skipWaiting = 0, claimed = 0;
   const cache = {
     async addAll(paths) {
-      for (const path of paths) {
+      for (const request of paths) {
+        const path = request.path;
+        assert.equal(request.cache, 'reload');
         const diskPath = path === './' ? 'index.html' : path.slice(2);
         assert.equal(existsSync(new URL(diskPath, root)), true, `${path} must exist`);
         stored.set(new URL(path, base).href, { path, body: readFileSync(new URL(diskPath, root)) });
@@ -30,7 +32,8 @@ test('service worker precaches the update code and serves it with network unavai
     addEventListener(name, handler) { handlers.set(name, handler); },
   };
   runInNewContext(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), {
-    self, caches, URL, fetch: async () => { throw new Error('network unavailable'); },
+    self, caches, URL, Request: class { constructor(path, options) { this.path = path; this.cache = options.cache; } },
+    fetch: async () => { throw new Error('network unavailable'); },
   });
   let installation;
   handlers.get('install')({ waitUntil(promise) { installation = promise; } });
@@ -59,7 +62,7 @@ test('fresh installation waits for activation and later update responds to butto
     addEventListener(name, handler) { handlers.set(name, handler); },
   };
   const caches = { async keys() { return []; }, async open() { return { async addAll() {} }; } };
-  runInNewContext(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), { self, caches, URL, fetch: async () => {} });
+  runInNewContext(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), { self, caches, URL, Request: class {}, fetch: async () => {} });
   let installation;
   handlers.get('install')({ waitUntil(promise) { installation = promise; } });
   await installation;
