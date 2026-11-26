@@ -1,6 +1,7 @@
 import { dailyPuzzle, elapsedMs, formatDuration, localDateKey, verifyDaily } from './daily.js';
 import { IndexedDbRecordStore, RECORD_SCHEMA_VERSION, completionNotice, ranking } from './records.js';
 import { SETTINGS_KEY, applyNumberKey, availableMask, nextRevokeMode, parseSettings, pruneConflictingNotes } from './candidate-controls.js';
+import { setupUpdatePrompt } from './update.js';
 
 const $ = id => document.getElementById(id);
 const names = { easy: '简单', normal: '普通', hard: '困难', expert: '专家' };
@@ -432,4 +433,20 @@ if (restore()) { render(); status(state.completed ? '这道题已经完成。点
 else generate('easy');
 updateDailySummary();
 recoverPendingRecords();
-if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+if ('serviceWorker' in navigator) window.addEventListener('load', async () => {
+  try {
+    const registration = await navigator.serviceWorker.register('./sw.js');
+    setupUpdatePrompt({
+      registration,
+      serviceWorker: navigator.serviceWorker,
+      notice: $('updateNotice'),
+      button: $('updateButton'),
+      save: () => { if (state) save(); },
+      reload: () => window.location.reload(),
+    });
+    registration.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) registration.update().catch(() => {});
+    });
+  } catch { /* Offline without a registration still leaves local game data intact. */ }
+});
