@@ -1,4 +1,4 @@
-export const RECORD_SCHEMA_VERSION = 1;
+export const RECORD_SCHEMA_VERSION = 2;
 const DB_NAME = 'sudoku-records';
 const LEGACY_DB_NAME = 'mama-sudoku-records';
 const STORE = 'daily-results';
@@ -35,12 +35,13 @@ async function migrateLegacyRecords(db) {
 }
 
 export function validRecord(record) {
-  return record && record.schemaVersion === RECORD_SCHEMA_VERSION && /^\d{4}-\d{2}-\d{2}$/.test(record.date)
+  return record && [1, RECORD_SCHEMA_VERSION].includes(record.schemaVersion) && /^\d{4}-\d{2}-\d{2}$/.test(record.date)
     && typeof record.challengeId === 'string' && record.challengeId.length > 0
     && record.difficulty === 'normal' && Number.isFinite(record.startedAt) && Number.isFinite(record.completedAt)
     && record.completedAt >= record.startedAt
     && Number.isInteger(record.durationSeconds) && record.durationSeconds >= 0
-    && typeof record.usedHint === 'boolean' && record.official === !record.usedHint;
+    && typeof record.usedHint === 'boolean' && record.official === !record.usedHint
+    && (record.schemaVersion === 1 || typeof record.usedAutoExclude === 'boolean');
 }
 
 export function ranking(records, scope = 'career', period = '') {

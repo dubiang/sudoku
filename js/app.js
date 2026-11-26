@@ -1,5 +1,6 @@
 import { dailyPuzzle, elapsedMs, formatDuration, localDateKey, verifyDaily } from './daily.js';
 import { IndexedDbRecordStore, RECORD_SCHEMA_VERSION, completionNotice, ranking } from './records.js';
+import { SETTINGS_KEY, applyNumberKey, availableMask, nextRevokeMode, parseSettings, pruneConflictingNotes } from './candidate-controls.js';
 
 const $ = id => document.getElementById(id);
 const names = { easy: '简单', normal: '普通', hard: '困难', expert: '专家' };
@@ -13,6 +14,8 @@ let state = null, selected = -1, history = [], errors = new Set(), busy = false,
 let freeState = null, freeHistory = [], dailyHistory = {}, mode = 'free', view = 'game', dailyProgress = loadDailyProgress(), recording = false;
 let rankScope = 'month', rankPeriod = localDateKey().slice(0, 7);
 let dialogAction = null;
+let settings = (() => { try { return parseSettings(localStorage.getItem(SETTINGS_KEY)); } catch { return parseSettings(null); } })();
+let revokeMode = false;
 
 function save() {
   if (!state) return;
@@ -56,7 +59,13 @@ function pushUndo() {
   history.push({ values: state.values.slice(), notes: state.notes.slice(), hints: state.hints.slice(), completed: state.completed });
   if (history.length > 100) history.shift();
 }
-function mutate(action) { pushUndo(); action(); errors.clear(); save(); render(); if (mode === 'daily') finishDaily(); }
+function mutate(action) {
+  pushUndo(); action();
+  if (settings.autoExclude) pruneConflictingNotes(state.values, state.notes);
+  errors.clear(); save(); render();
+  if (mode === 'daily') finishDaily();
+}
+function resetRevoke() { revokeMode = nextRevokeMode(revokeMode, 'reset'); }
 function selectedMutable() { return state && selected >= 0 && !state.puzzle[selected] && !state.completed; }
 function selectedEditable() { return selectedMutable() && !state.values[selected]; }
 
@@ -94,13 +103,15 @@ function renderBoard() {
 function renderKeys() {
   const top = $('candidateKeys'), bottom = $('availableKeys'); top.replaceChildren(); bottom.replaceChildren();
   const active = selectedEditable(), mask = active ? state.notes[selected] : 0;
+  const available = active ? availableMask(state.values, state.notes, selected, settings.autoExclude) : 0;
   for (let n = 1; n <= 9; n++) {
     const bit = 1 << (n - 1);
-    for (const [row, show, action] of [[top, active && !!(mask & bit), 'confirm'], [bottom, !state?.completed && (selected < 0 || active) && !(mask & bit), 'candidate']]) {
+    for (const [row, show, action] of [[top, active && !!(mask & bit), 'candidate'], [bottom, !state?.completed && (selected < 0 || active && !!(available & bit)), 'available']]) {
       const key = document.createElement('button'); key.type = 'button'; key.className = 'number-key'; key.dataset.number = String(n); key.dataset.action = action;
       key.textContent = show ? String(n) : '';
-      key.disabled = !show || !active;
-      key.setAttribute('aria-label', show ? (action === 'confirm' ? `正式填入 ${n}` : `加入候选 ${n}`) : `${n} 空位`);
+      if (!show) key.classList.add('empty');
+      key.disabled = !show || !active || (revokeMode && action === 'available');
+      key.setAttribute('aria-label', show ? (action === 'candidate' ? revokeMode ? `撤回预选 ${n}` : `正式填入 ${n}` : `加入预选 ${n}`) : `${n} 空位`);
       row.append(key);
     }
   }
@@ -116,6 +127,11 @@ function render() {
   renderBoard(); renderKeys();
   $('undoButton').disabled = !state || state.completed || !history.length;
   $('eraseButton').disabled = !selectedMutable() || (!state.values[selected] && !state.notes[selected]);
+  $('revokeButton').disabled = !selectedEditable();
+  $('revokeButton').setAttribute('aria-pressed', String(revokeMode));
+  $('revokeButton').querySelector('span').textContent = revokeMode ? '✓' : '↟';
+  $('candidateInstruction').textContent = revokeMode ? '撤回模式：点上排数字取消预选' : '点上排数字，正式填入';
+  $('autoExcludeSwitch').checked = settings.autoExclude;
   $('hintButton').disabled = !state || state.completed || recording || state.values.every(Boolean);
   $('checkButton').disabled = !state || state.completed || recording;
   $('newGame').disabled = busy;
@@ -147,6 +163,7 @@ async function updateDailySummary() {
   } catch { $('dailySummary').textContent = progress?.startedAt ? '今日挑战进行中 · 成绩存储不可用' : '今日普通难度 · 成绩存储不可用'; }
 }
 async function enterDaily() {
+  resetRevoke();
   if (mode === 'free') { freeState = state; freeHistory = history; }
   if (worker) { worker.terminate(); worker = null; ++requestId; busy = false; }
   const date = localDateKey(), game = dailyPuzzle(date);
@@ -160,10 +177,14 @@ async function enterDaily() {
     usedHint: !!saved.usedHint || saved.hints.some(Boolean) }
     : { ...game, values: game.puzzle.slice(), notes: Array(81).fill(0), hints: Array(81).fill(false), startedAt: Date.now(), completedAt: null, usedHint: false, completed: false };
   if (!state.startedAt) state.startedAt = Date.now() - (Number.isFinite(state.elapsed) ? Math.max(0, state.elapsed) : 0);
+  if (!state.completed && settings.autoExclude) {
+    state.usedAutoExclude = true;
+    pruneConflictingNotes(state.values, state.notes);
+  }
   mode = 'daily'; view = 'game'; history = dailyHistory[date] || []; selected = -1; errors.clear();
   try {
     const previous = await records.get(date);
-    if (previous) { state.completed = true; state.completedAt = previous.completedAt; state.values = state.solution.slice(); state.usedHint = previous.usedHint; history = []; delete state.recordPending; }
+    if (previous) { state.completed = true; state.completedAt = previous.completedAt; state.values = state.solution.slice(); state.usedHint = previous.usedHint; state.usedAutoExclude = !!previous.usedAutoExclude; history = []; delete state.recordPending; }
     else {
       if (state.completed && hadCompletedTiming && !state.recordPending && state.values.every((n, i) => n === state.solution[i])) {
         state.recordPending = makeDailyRecord(state);
@@ -176,9 +197,11 @@ async function enterDaily() {
   updateDailySummary();
 }
 function backToFree() {
+  resetRevoke();
   if (mode === 'daily') { dailyHistory[state.date] = history; saveDailyState(state); }
   state = freeState; history = freeHistory; mode = 'free'; view = 'game'; selected = -1; errors.clear();
   if (state) state.lastTick = Date.now();
+  if (state && settings.autoExclude) { pruneConflictingNotes(state.values, state.notes); save(); }
   render(); status(state?.completed ? '自由模式题目已完成。' : '已返回自由模式。'); updateDailySummary();
   if (!state) generate('easy');
 }
@@ -187,6 +210,7 @@ function makeDailyRecord(challenge) {
     schemaVersion: RECORD_SCHEMA_VERSION, date: challenge.date, challengeId: challenge.challengeId,
     difficulty: challenge.difficulty, startedAt: challenge.startedAt, completedAt: challenge.completedAt,
     durationSeconds: Math.floor(elapsedMs(challenge) / 1000), usedHint: !!challenge.usedHint,
+    usedAutoExclude: !!challenge.usedAutoExclude,
     official: !challenge.usedHint,
   };
 }
@@ -256,6 +280,7 @@ async function renderRanking() {
 }
 function generate(difficulty) {
   if (mode !== 'free') return;
+  resetRevoke();
   busy = true; render(); status(`正在生成${names[difficulty]}题目…`);
   if (worker) worker.terminate();
   worker = new Worker(new URL('./generator-worker.js', import.meta.url), { type: 'module' });
@@ -277,39 +302,59 @@ function generate(difficulty) {
 
 boardEl.addEventListener('click', event => {
   const cell = event.target.closest('.cell'); if (!cell || !state) return;
-  selected = Number(cell.dataset.index); render();
+  const next = Number(cell.dataset.index);
+  const wasRevokeMode = revokeMode;
+  revokeMode = nextRevokeMode(revokeMode, 'select', selected, next);
+  selected = next; render();
+  if (wasRevokeMode && !revokeMode) status('已切换格子，返回正常填写模式。');
 });
+function animateNumber(from, to, number) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const flying = document.createElement('span');
+  flying.className = 'flying-number'; flying.textContent = String(number);
+  flying.style.cssText = `left:${from.left}px;top:${from.top}px;width:${from.width}px;height:${from.height}px`;
+  document.body.append(flying);
+  flying.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: `translate(${to.left - from.left}px,${to.top - from.top}px)`, opacity: .4 }], { duration: 220, easing: 'ease-out' }).finished.finally(() => flying.remove());
+}
 document.querySelector('.number-panel').addEventListener('click', event => {
   const key = event.target.closest('.number-key'); if (!key || !selectedEditable()) return;
-  const n = Number(key.dataset.number), bit = 1 << (n - 1);
-  if (key.dataset.action === 'candidate' && !(state.notes[selected] & bit)) {
-    const from = key.getBoundingClientRect();
-    mutate(() => { state.notes[selected] |= bit; });
-    const to = $('candidateKeys').children[n - 1].getBoundingClientRect();
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const flying = document.createElement('span');
-      flying.className = 'flying-number'; flying.textContent = String(n);
-      flying.style.cssText = `left:${from.left}px;top:${from.top}px;width:${from.width}px;height:${from.height}px`;
-      document.body.append(flying);
-      flying.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: `translate(${to.left - from.left}px,${to.top - from.top}px)`, opacity: .4 }], { duration: 220, easing: 'ease-out' }).finished.finally(() => flying.remove());
-    }
-    status(`${n} 已加入候选数字。`);
-  } else if (key.dataset.action === 'confirm' && (state.notes[selected] & bit)) {
-    mutate(() => { state.values[selected] = n; state.notes[selected] = 0; state.hints[selected] = false; });
-    status(`已填入 ${n}。`);
+  const n = Number(key.dataset.number), bit = 1 << (n - 1), row = key.dataset.action;
+  if (row === 'available' && (revokeMode || !(availableMask(state.values, state.notes, selected, settings.autoExclude) & bit))) return;
+  if (row === 'candidate' && !(state.notes[selected] & bit)) return;
+  const from = key.getBoundingClientRect();
+  let result;
+  mutate(() => { result = applyNumberKey(state, selected, n, row, revokeMode, settings.autoExclude); });
+  if (result === 'selected') {
+    animateNumber(from, $('candidateKeys').children[n - 1].getBoundingClientRect(), n);
+    status(`${n} 已加入预选数字。`);
+  } else if (result === 'withdrawn') {
+    animateNumber(from, $('availableKeys').children[n - 1].getBoundingClientRect(), n);
+    status(`${n} 已撤回，下排可以重新选择。`);
+  } else if (result === 'filled') {
+    resetRevoke(); render(); status(`已填入 ${n}。`);
   }
+});
+$('revokeButton').addEventListener('click', () => {
+  if (!selectedEditable()) return;
+  revokeMode = nextRevokeMode(revokeMode, 'toggle');
+  render(); status(revokeMode ? '撤回模式已开启：点上排数字取消预选。' : '已返回正常填写模式。');
 });
 $('undoButton').addEventListener('click', () => {
   if (!history.length || !state || state.completed) return;
-  Object.assign(state, history.pop()); errors.clear(); save(); render(); status('已撤销上一步。');
+  resetRevoke();
+  Object.assign(state, history.pop());
+  if (settings.autoExclude) pruneConflictingNotes(state.values, state.notes);
+  errors.clear(); save(); render(); status('已撤销上一步。');
 });
 $('eraseButton').addEventListener('click', () => {
   if (!selectedMutable()) return;
+  resetRevoke();
   mutate(() => { state.values[selected] = 0; state.notes[selected] = 0; state.hints[selected] = false; });
-  status('已清除这个格子。');
+  status('已擦除这个格子。');
 });
 $('hintButton').addEventListener('click', () => {
   if (!state || state.completed) return;
+  resetRevoke();
   const i = selectedEditable() && !state.values[selected] ? selected : state.values.findIndex(n => !n);
   if (i < 0) return;
   selected = i;
@@ -319,6 +364,7 @@ $('hintButton').addEventListener('click', () => {
 });
 $('checkButton').addEventListener('click', () => {
   if (!state) return;
+  resetRevoke();
   errors = new Set(state.values.flatMap((n, i) => n && n !== state.solution[i] ? [i] : []));
   render();
   if (errors.size) { status(`有 ${errors.size} 个数字不正确，已标出对应格子。`); return; }
@@ -332,7 +378,20 @@ $('newGame').addEventListener('click', () => {
   if (!state || state.completed) { generate(difficulty); return; }
   showDialog('开始新游戏？', '<p>当前进度会被新题目替换。</p>', '开始新游戏', () => generate(difficulty), true);
 });
-$('difficulty').addEventListener('change', () => status(`已选择${names[$('difficulty').value]}，点“新游戏”开始。`));
+$('difficulty').addEventListener('change', () => { resetRevoke(); render(); status(`已选择${names[$('difficulty').value]}，点“新游戏”开始。`); });
+$('autoExcludeSwitch').addEventListener('change', event => {
+  resetRevoke();
+  settings = { autoExclude: event.target.checked };
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
+  catch { status('设置无法保存，请检查 Safari 储存空间。'); }
+  if (state && settings.autoExclude) {
+    if (mode === 'daily' && !state.completed) state.usedAutoExclude = true;
+    pruneConflictingNotes(state.values, state.notes);
+    save();
+  }
+  render();
+  status(settings.autoExclude ? '已开启自动排除候选数字。' : '已关闭自动排除候选数字。');
+});
 $('dailyEntry').addEventListener('click', enterDaily);
 $('backFromDaily').addEventListener('click', backToFree);
 $('leaderboardEntry').addEventListener('click', () => { view = 'ranking'; render(); renderRanking(); });
@@ -344,7 +403,7 @@ document.querySelectorAll('.rank-tabs button').forEach(button => button.addEvent
 }));
 $('previousPeriod').addEventListener('click', () => changePeriod(-1));
 $('nextPeriod').addEventListener('click', () => changePeriod(1));
-$('helpButton').addEventListener('click', () => showDialog('怎么玩', '<p>先点棋盘中的空格，再点下排数字，把它加入候选；点上排数字，就会正式填入。候选数字不会算作答案。</p><p>“清除”可清空格子，“撤销”可返回上一步。“提示”只填写一个格子。</p><p>每日一站按设备本地日期生成固定普通难度题目，开始后持续计时。使用提示的成绩会保存，但不进入正式排行榜。手机本地时间可被修改，因此排行榜仅供个人娱乐。</p><p>在 iPhone Safari 中，点分享按钮，再选“添加到主屏幕”。首次打开并加载完成后，即可离线使用。</p>'));
+$('helpButton').addEventListener('click', () => showDialog('怎么玩', '<p>先点棋盘空格，再点下排数字加入预选；正常模式下点上排数字，立即正式填入。点“撤回选中”后，点上排数字可逐个取消预选，再点按钮退出。</p><p>“撤销”恢复上一步，“擦除”清空当前格子，“提示”填写一个答案。设置中的“自动排除候选数字”会隐藏同行、同列、同宫已填写的数字，不会自动填写答案。</p><p>每日一站按设备本地日期生成固定普通难度题目，开始后持续计时。使用提示的成绩会保存，但不进入正式排行榜。手机本地时间可被修改，因此排行榜仅供个人娱乐。</p><p>在 iPhone Safari 中，点分享按钮，再选“添加到主屏幕”。首次打开并加载完成后，即可离线使用。</p>'));
 $('dialogConfirm').addEventListener('click', () => { $('dialog').close(); const action = dialogAction; dialogAction = null; action?.(); });
 $('dialogCancel').addEventListener('click', () => { $('dialog').close(); dialogAction = null; });
 $('dialog').addEventListener('click', event => { if (event.target === $('dialog')) $('dialog').close(); });
@@ -353,7 +412,12 @@ document.addEventListener('keydown', event => {
   if (!selectedEditable() || $('dialog').open) return;
   if (/^[1-9]$/.test(event.key)) {
     const n = Number(event.key), bit = 1 << (n - 1);
-    mutate(() => { if (state.notes[selected] & bit) { state.values[selected] = n; state.notes[selected] = 0; } else state.notes[selected] |= bit; });
+    const row = state.notes[selected] & bit ? 'candidate' : 'available';
+    if (row === 'available' && (revokeMode || !(availableMask(state.values, state.notes, selected, settings.autoExclude) & bit))) return;
+    let result;
+    mutate(() => { result = applyNumberKey(state, selected, n, row, revokeMode, settings.autoExclude); });
+    if (result === 'filled') { resetRevoke(); render(); }
+    if (result === 'withdrawn') status(`${n} 已撤回。`);
   } else if (event.key === 'Backspace' || event.key === 'Delete') $('eraseButton').click();
 });
 setInterval(() => {

@@ -7,7 +7,7 @@ import { rate, solve } from '../js/sudoku.js';
 const makeRecord = (date, durationSeconds, usedHint = false) => ({
   schemaVersion: RECORD_SCHEMA_VERSION, date, challengeId: `daily-${date}`, difficulty: 'normal',
   startedAt: 1000, completedAt: 1000 + durationSeconds * 1000, durationSeconds,
-  usedHint, official: !usedHint,
+  usedHint, usedAutoExclude: false, official: !usedHint,
 });
 
 test('same local date always gives the same unique normal puzzle', () => {
@@ -57,6 +57,17 @@ test('hinted completion is saved but excluded from all official rankings', async
   assert.equal((await store.all()).length, 1);
   assert.deepEqual(ranking(await store.all(), 'career'), []);
   assert.deepEqual(ranking(await store.all(), 'month', '2026-11'), []);
+});
+test('daily record distinguishes automatic exclusion without changing leaderboard eligibility', async () => {
+  const store = new MemoryRecordStore();
+  const assisted = { ...makeRecord('2026-11-23', 120), usedAutoExclude: true };
+  await store.addOnce(assisted);
+  assert.equal((await store.get(assisted.date)).usedAutoExclude, true);
+  assert.equal(ranking(await store.all(), 'career').length, 1);
+  const old = { ...makeRecord('2026-11-22', 140), schemaVersion: 1 };
+  delete old.usedAutoExclude;
+  await store.addOnce(old);
+  assert.equal(ranking(await store.all(), 'career').length, 2);
 });
 test('monthly ranking sorts by speed then earliest date and caps at ten', () => {
   const dates = Array.from({ length: 14 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`);

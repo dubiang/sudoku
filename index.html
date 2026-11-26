@@ -59,18 +59,27 @@
       <p id="status" class="status" role="status" aria-live="polite">正在准备题目…</p>
 
       <section class="number-panel" aria-label="数字键盘">
-        <div class="row-label"><span>候选数字</span><span>点上排数字，正式填入</span></div>
+        <div class="row-label"><span>预选数字</span><span id="candidateInstruction">点上排数字，正式填入</span></div>
         <div id="candidateKeys" class="number-row" role="group" aria-label="候选数字"></div>
-        <div class="row-label lower-label"><span>可选数字</span><span>点下排数字，加入候选</span></div>
+        <div class="row-label lower-label"><span>备选数字</span><span>点下排数字，加入预选</span></div>
         <div id="availableKeys" class="number-row" role="group" aria-label="可选数字"></div>
       </section>
 
       <div class="actions">
         <button id="undoButton" type="button"><span aria-hidden="true">↶</span> 撤销</button>
-        <button id="eraseButton" type="button"><span aria-hidden="true">⌫</span> 清除</button>
+        <button id="eraseButton" type="button"><span aria-hidden="true">⌫</span> 擦除</button>
+        <button id="revokeButton" type="button" aria-pressed="false"><span aria-hidden="true">↟</span> 撤回选中</button>
         <button id="hintButton" type="button"><span aria-hidden="true">✦</span> 提示</button>
         <button id="checkButton" class="primary" type="button">检查答案</button>
       </div>
+
+      <details class="settings">
+        <summary>设置</summary>
+        <label class="setting-row" for="autoExcludeSwitch">
+          <span><strong>自动排除候选数字</strong><small>自动排除同行、同列、同宫中已经出现的数字。</small></span>
+          <input id="autoExcludeSwitch" type="checkbox" role="switch" aria-label="自动排除候选数字">
+        </label>
+      </details>
     </section>
 
     <section id="leaderboardPage" class="leaderboard-page" hidden aria-label="个人排行榜">

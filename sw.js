@@ -1,7 +1,7 @@
-const CACHE = 'sudoku-v8';
+const CACHE = 'sudoku-v10';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
-  './js/app.js', './js/daily.js', './js/records.js', './js/generator-worker.js', './js/sudoku.js', './js/seeds.js',
+  './js/app.js', './js/candidate-controls.js', './js/daily.js', './js/records.js', './js/generator-worker.js', './js/sudoku.js', './js/seeds.js',
   './icons/icon.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'
 ];
 self.addEventListener('install', event => {
