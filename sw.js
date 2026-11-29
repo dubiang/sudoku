@@ -1,4 +1,4 @@
-const CACHE = 'sudoku-v12';
+const CACHE = 'sudoku-v13';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/app.js', './js/update.js', './js/candidate-controls.js', './js/daily.js', './js/records.js', './js/generator-worker.js', './js/sudoku.js', './js/seeds.js',

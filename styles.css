@@ -1,4 +1,6 @@
 :root { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: #263b37; background: #f6f4ed; font-synthesis: none; }
+/* Prevent double-tap zoom throughout the app while keeping scroll and pinch zoom. */
+html, html * { touch-action: manipulation; }
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; }
 button, select { font: inherit; -webkit-tap-highlight-color: transparent; }
